@@ -6,8 +6,8 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.1.1"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "1.2.0"
+    CURRENT_PROJECT_VERSION: "5"
     CODE_SIGNING_ALLOWED: NO
 targets:
   PriceIsland:
@@ -20,10 +20,10 @@ targets:
     info:
       path: App/Info.plist
       properties:
-        CFBundleVersion: "4"
-        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.2.0"
         CFBundleDisplayName: PriceIsland
-        UIBackgroundModes: [fetch]
+        UIBackgroundModes: [fetch, audio]
         NSSupportsLiveActivities: true
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
@@ -42,8 +42,8 @@ targets:
     info:
       path: Widget/Info.plist
       properties:
-        CFBundleVersion: "4"
-        CFBundleShortVersionString: "1.1.1"
+        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.2.0"
         CFBundleDisplayName: IslandWidget
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

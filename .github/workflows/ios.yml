@@ -2,7 +2,7 @@ name: Build iPhone test IPA
 on:
   push:
     branches: [ios]
-    paths: ['App/**','Shared/**','Widget/**','project.yml','.github/workflows/ios.yml']
+    paths: ['sounds.py','App/**','Shared/**','Widget/**','project.yml','.github/workflows/ios.yml']
 permissions:
   contents: read
 jobs:
@@ -16,6 +16,7 @@ jobs:
       - name: Generate project
         run: |
           command -v xcodegen || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen
+          python3 sounds.py
           xcodegen generate
           xcodebuild -version
       - name: Compile and check extension
@@ -38,6 +39,8 @@ jobs:
             echo "Task identifiers would disable UIKit background fetch"
             exit 1
           fi
+          test "$(plutil -extract UIBackgroundModes.1 raw "$app/Info.plist")" = audio
+          for sound in Rain Rise Fall; do test -s "$app/$sound.wav"; done
           /usr/bin/zip -qry PriceIsland.ipa Payload
           shasum -a 256 PriceIsland.ipa
       - uses: actions/upload-artifact@v4

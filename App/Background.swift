@@ -29,6 +29,7 @@ final class RefreshDelegate: NSObject, UIApplicationDelegate {
 
     func application(_ application: UIApplication,
                      performFetchWithCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        if Listening.shared.enabled { completionHandler(.noData); return }
         let defaults = UserDefaults.standard
         defaults.set(Date().timeIntervalSince1970, forKey: "systemWake")
         guard Prices.current != nil else {
