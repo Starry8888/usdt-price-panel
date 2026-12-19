@@ -34,11 +34,35 @@ enum Prices {
     }
 
     static func load(_ focus: String, _ futures: Bool) async -> Quote {
+        let started = Date()
         async let b = read("BTC", futures: futures)
         async let e = read("ETH", futures: futures)
         let pair = await (b, e)
-        return Quote(btc: pair.0, eth: pair.1, time: Date(), focus: focus, futures: futures)
+        return Quote(btc: pair.0, eth: pair.1, time: started, focus: focus, futures: futures)
     }
+    static var current: Activity<QuoteIsland>? {
+        Activity<QuoteIsland>.activities.first { $0.activityState == .active || $0.activityState == .stale }
+    }
+
+    static func refresh(_ source: String) async -> Bool {
+        guard let a = current, !Task.isCancelled else { return false }
+        let old = a.content.state
+        var q = await load(old.focus, old.futures)
+        if q.mainPrice == "—" && !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return false }
+            q = await load(old.focus, old.futures)
+        }
+        let latest = a.content.state
+        guard !Task.isCancelled, q.mainPrice != "—", latest.focus == old.focus,
+              latest.futures == old.futures, latest.time <= q.time, current?.id == a.id else { return false }
+        await a.update(content(q))
+        let defaults = UserDefaults.standard
+        defaults.set(source, forKey: "lastSource")
+        defaults.set(q.time.timeIntervalSince1970, forKey: "lastEvent")
+        return true
+    }
+
     static func content(_ q: Quote) -> ActivityContent<Quote> {
         ActivityContent(state: q, staleDate: q.time.addingTimeInterval(45))
     }
@@ -48,14 +72,7 @@ struct ReloadPrice: LiveActivityIntent {
     static var title: LocalizedStringResource = "刷新行情岛"
     static var openAppWhenRun: Bool = false
     func perform() async throws -> some IntentResult {
-        for a in Activity<QuoteIsland>.activities {
-            let old = a.content.state
-            let q = await Prices.load(old.focus, old.futures)
-            let current = a.content.state
-            if current.focus == old.focus && current.futures == old.futures && current.time <= q.time {
-                await a.update(Prices.content(q))
-            }
-        }
+        _ = await Prices.refresh("快捷指令或灵动岛")
         return .result()
     }
 }

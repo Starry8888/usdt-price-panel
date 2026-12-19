@@ -13,13 +13,14 @@ struct Panel: View {
                 Text(q.market + " · USDT")
                 Spacer()
                 if stale { Text("已过期").foregroundStyle(.orange) }
-                Text(q.time, style: .time)
+                Text(q.time.formatted(.dateTime.hour().minute().second()))
             }.font(.caption)
             HStack {
                 ForEach(["BTC","ETH"], id: \.self) { coin in
                     VStack(alignment: .leading) {
                         Text(coin).font(.caption.bold()).foregroundStyle(coin == q.focus ? Color.mint : Color.secondary)
-                        Text(stale ? "—" : (coin == "BTC" ? q.btc : q.eth))
+                        Text(coin == "BTC" ? q.btc : q.eth)
+                            .foregroundStyle(stale ? Color.gray : Color.primary)
                             .font(.title3.bold()).monospacedDigit().lineLimit(1).minimumScaleFactor(0.65)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -45,10 +46,11 @@ struct PriceWidget: Widget {
                     Panel(q: q, stale: context.isStale)
                 }
             } compactLeading: {
-                Text(q.focus).font(.system(size: 12, weight: .bold, design: .rounded))
+                Text(context.isStale ? "旧" + q.focus : q.focus).font(.system(size: 12, weight: .bold, design: .rounded))
                     .foregroundStyle(q.futures ? Color.orange : Color.mint)
             } compactTrailing: {
-                Text(context.isStale ? "待刷新" : q.mainPrice)
+                Text(q.mainPrice)
+                    .foregroundStyle(context.isStale ? Color.gray : Color.white)
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .monospacedDigit().lineLimit(1).minimumScaleFactor(0.68)
             } minimal: {

@@ -3,6 +3,7 @@ import ActivityKit
 
 @main
 struct PriceIslandApp: App {
+    @UIApplicationDelegateAdaptor(RefreshDelegate.self) var delegate
     var body: some Scene { WindowGroup { Home() } }
 }
 
@@ -15,10 +16,13 @@ struct Home: View {
     @State var warning = ""
     @State var active = false
     @State var working = false
-    @State var cycle = UUID()
+    @AppStorage("lastSource") var source = ""
+    @AppStorage("lastEvent") var event = 0.0
+    @AppStorage("scheduleError") var scheduleError = ""
+    @State var backgroundAllowed = true
 
     var island: Activity<QuoteIsland>? {
-        Activity<QuoteIsland>.activities.first { $0.activityState == .active || $0.activityState == .stale }
+        Prices.current
     }
     var body: some View {
         NavigationStack {
@@ -67,29 +71,52 @@ struct Home: View {
                             .frame(maxWidth:.infinity).padding().background(.mint,in:Capsule())
                     }.disabled(working)
                     if !warning.isEmpty { Text(warning).foregroundStyle(.orange) }
-                    Text("轻点币种切换收起时的报价。绿色币种为现货，橙色为永续。长按灵动岛查看两币或点刷新。后台可能暂停，报价超过 45 秒后标记为待刷新。")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("后台刷新").font(.headline)
+                        Text(backgroundAllowed ? "由 iOS 安排，间隔不固定。前台秒数不适用于后台。" : "后台刷新不可用，请检查系统设置和低电量模式。")
+                        if active && !scheduleError.isEmpty { Text(scheduleError).foregroundStyle(.orange) }
+                        if event > 0 {
+                            Text("上次额外刷新 · " + source + " · " + Date(timeIntervalSince1970: event).formatted(.dateTime.month().day().hour().minute().second()))
+                        }
+                        Text("离开应用时尝试更新一次。超过 45 秒，灰色数字和「旧」表示上次报价。长按灵动岛点刷新，或将「刷新行情岛」添加到快捷指令自动化。")
+                        Text("绿色币种代表现货，橙色代表永续。")
+                    }.font(.footnote).foregroundStyle(.secondary)
                 }.padding(20)
             }.background(Color(white:0.075)).navigationTitle("行情岛")
         }
         .preferredColorScheme(.dark)
         .disabled(working)
-        .task(id: "\(focus)-\(futures)-\(seconds)-\(phase == .active)-\(cycle)") {
+        .onChange(of: phase, initial: true) { _, newPhase in
+            if newPhase == .background { ExitRefresh.shared.start() }
+            if newPhase == .active {
+                ExitRefresh.shared.cancel()
+                active = island != nil
+                backgroundAllowed = UIApplication.shared.backgroundRefreshStatus == .available
+                if active { RefreshDelegate.schedule() }
+            }
+        }
+        .task(id: "\(focus)-\(futures)-\(seconds)-\(phase == .active)") {
             guard phase == .active else { return }
-            quote = nil
+            if quote?.focus != focus || quote?.futures != futures { quote = nil }
             while !Task.isCancelled {
                 let q = await Prices.load(focus,futures)
                 guard !Task.isCancelled else { return }
                 quote = q
                 active = island != nil
                 warning = q.mainPrice == "—" ? "报价暂不可用，请检查币安接口连接。" : ""
-                if let a = island { await a.update(Prices.content(q)) }
+                if let a = island, a.content.state.time <= q.time {
+                    let old = a.content.state
+                    if q.mainPrice != "—" || old.focus != q.focus || old.futures != q.futures {
+                        await a.update(Prices.content(q))
+                    }
+                }
                 do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
             }
         }
     }
     @MainActor func toggle() async {
         if let a = island {
+            RefreshDelegate.cancel()
             await a.end(nil,dismissalPolicy:.immediate)
             active = false
             return
@@ -102,6 +129,7 @@ struct Home: View {
         guard q.mainPrice != "—" else { warning = "无法获取当前价格，请检查网络再试。"; return }
         do {
             _ = try Activity<QuoteIsland>.request(attributes: QuoteIsland(session: UUID()), content: Prices.content(q), pushType: nil)
+            RefreshDelegate.schedule()
             active = true
             warning = ""
         } catch { warning = "启动失败，请确认安装时保留了扩展。\n" + error.localizedDescription }
