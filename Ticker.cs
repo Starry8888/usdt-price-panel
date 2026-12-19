@@ -97,6 +97,7 @@ partial class Ticker:Form {
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
  [STAThread] static void Main(string[] args){
  ServicePointManager.DefaultConnectionLimit=12;ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;SetProcessDPIAware();Application.EnableVisualStyles();
+ if(args.Length>0&&args[0]=="--test-alerts"){AlertTests();return;}
  bool test=args.Length>0&&args[0]=="--test";
  bool first;
  using(var mutex=new Mutex(true,test?null:"EmberQuoteUSDTPanel",out first)){
@@ -146,12 +147,12 @@ partial class Ticker:Form {
  AddOptions(m);
  m.Items.Add("隐藏到托盘",null,(s,e)=>TogglePanel());
  m.Items.Add("退出",null,(s,e)=>Close());
- Shown+=async(s,e)=>{CreateTray();ready=true;SetThrough(opt.Through);
+ Shown+=async(s,e)=>{LoadAlerts();CreateTray();ready=true;SetThrough(opt.Through);
  if(!Bind(opt.Shortcut))tray.ShowBalloonTip(4000,"行情窗","快捷键不可用，可在偏好设置中更换。",ToolTipIcon.Info);
  Render();RefreshAll();timer.Start();await LoadBoth();if(!IsDisposed)Render();};
  timer.Tick+=async(s,e)=>{if(DateTime.UtcNow>=next){RefreshAll();Render();}UpdateStats();HoverTick();if(!syncing&&DateTime.UtcNow>=retryMarkets)await LoadBoth();};
  FormClosing+=(s,e)=>{SaveOptions();if(registered)UnregisterHotKey(Handle,HotId);ready=false;};
- FormClosed+=(s,e)=>{timer.Dispose();tip.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();trayMenu.Dispose();chartIcon.Dispose();}};
+ FormClosed+=(s,e)=>{timer.Dispose();tip.Dispose();if(player!=null)player.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();trayMenu.Dispose();chartIcon.Dispose();}};
  }
  NotifyIcon tray;
  ContextMenuStrip trayMenu;
@@ -196,8 +197,8 @@ partial class Ticker:Form {
  if(e.Button!=MouseButtons.Left)return;
 
  tip.Hide(this);ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);SaveOptions();}
- void RefreshAll(){next=DateTime.UtcNow.AddSeconds(interval);for(int i=0;i<2;i++)if(!busy[i]&&(view==0||view==i%2+1))StartFetch(i);}
- async void StartFetch(int i){await Fetch(i);if(!IsDisposed)Render();}
+ void RefreshAll(){next=DateTime.UtcNow.AddSeconds(interval);for(int i=0;i<2;i++)if(!busy[i]&&(view==0||view==i+1||Watches(i)))StartFetch(i);}
+ async void StartFetch(int i){await Fetch(i);if(!IsDisposed){ProcessAlerts(i);Render();}}
  async Task Fetch(int i){
  busy[i]=true;
  try{

@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using Microsoft.Win32;
 
-[assembly:System.Reflection.AssemblyVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("1.3.0.0")]
 [assembly:System.Reflection.AssemblyProduct("行情窗")]
 partial class Ticker {
     public class Options {
@@ -60,7 +60,7 @@ partial class Ticker {
     }
     void SettingsDialog(){
         tip.Hide(this);
-        using(var f=new Form{Text="行情窗   /   偏好设置    v1.2.0",ShowInTaskbar=false,FormBorderStyle=FormBorderStyle.FixedDialog,
+        using(var f=new Form{Text="行情窗   /   偏好设置    v1.3.0",ShowInTaskbar=false,FormBorderStyle=FormBorderStyle.FixedDialog,
             StartPosition=FormStartPosition.CenterScreen,ClientSize=new Size(418,380),BackColor=Color.White,Font=new Font("Microsoft YaHei UI",10),
             MaximizeBox=false,MinimizeBox=false,TopMost=true,AutoScaleMode=AutoScaleMode.Dpi}){
             Action<string,int> label=(t,y)=>f.Controls.Add(new Label{Text=t,Left=20,Top=y,AutoSize=true});
@@ -110,6 +110,7 @@ partial class Ticker {
         }
     }
     void AddOptions(ContextMenuStrip menu){
+        menu.Items.Add("价格与异动提醒…",null,(s,e)=>AlertDialog());
         LayoutMenu(menu);
         menu.Items.Add("偏好设置…",null,(s,e)=>SettingsDialog());
         var pass=menu.Items.Add("鼠标穿透",null,(s,e)=>{SetThrough(!opt.Through);SaveOptions();}) as ToolStripMenuItem;
