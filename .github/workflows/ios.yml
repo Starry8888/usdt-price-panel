@@ -28,6 +28,11 @@ jobs:
           test -x "$app/PriceIsland"
           test -x "$app/PlugIns/IslandWidget.appex/IslandWidget"
           test "$(plutil -extract NSSupportsLiveActivities raw "$app/Info.plist")" = true
+          for plist in "$app/Info.plist" "$app/PlugIns/IslandWidget.appex/Info.plist"; do
+            for key in CFBundleName CFBundleDisplayName; do
+              plutil -extract "$key" raw "$plist" | LC_ALL=C grep -Ex '[A-Za-z0-9]+'
+            done
+          done
           /usr/bin/zip -qry PriceIsland.ipa Payload
           shasum -a 256 PriceIsland.ipa
       - uses: actions/upload-artifact@v4
