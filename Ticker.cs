@@ -12,8 +12,8 @@ using System.Web.Script.Serialization;
 using System.IO;
 using System.Threading;
 
-class Ticker:Form {
- static readonly HttpClient client=new HttpClient(new HttpClientHandler{UseProxy=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate}){Timeout=TimeSpan.FromSeconds(7)};
+partial class Ticker:Form {
+ static readonly HttpClient client=new HttpClient(new HttpClientHandler{UseProxy=false,AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate}){Timeout=TimeSpan.FromSeconds(12)};
  string[] coins={"BTC","ETH"};
  static readonly string[] urls={"https://api.binance.com/api/v3/ticker/price","https://fapi.binance.com/fapi/v2/ticker/price"};
  static readonly Color paper=Color.FromArgb(237,242,251), muted=Color.FromArgb(153,171,193), mint=Color.FromArgb(79,224,185), coral=Color.FromArgb(255,125,129), amber=Color.FromArgb(255,191,87);
@@ -31,7 +31,7 @@ class Ticker:Form {
  var data=await client.GetStringAsync(j==0?"https://api.binance.com/api/v3/exchangeInfo?symbolStatus=TRADING":"https://fapi.binance.com/fapi/v1/exchangeInfo");
  var result=await Task.Run(()=>{
  var list=new HashSet<string>();
- 
+
  var obj=(Dictionary<string,object>)Parser().DeserializeObject(data);
  foreach(Dictionary<string,object> row in (object[])obj["symbols"]){
  string coin=(string)row["baseAsset"];
@@ -40,7 +40,16 @@ class Ticker:Form {
  if(result.Count>0)markets[j]=result;
  }catch(Exception ex){System.Diagnostics.Debug.WriteLine(ex);}
  }
- async Task LoadBoth(){await Task.WhenAll(LoadMarket(0),LoadMarket(1));}
+ bool syncing;
+ DateTime retryMarkets;
+ async Task LoadBoth(){
+ if(syncing)return;
+ syncing=true;
+ await Task.WhenAll(LoadMarket(0),LoadMarket(1));
+ syncing=false;
+ retryMarkets=DateTime.UtcNow.AddMinutes(markets.Any(x=>x.Count==0)?1:30);
+ if(!IsDisposed)cache.Clear();
+ }
  bool selfTest; string selectionTest=""; void Pick(){
  using(var form=new Form{ShowInTaskbar=false,Text="选择币种  ·  USDT",ClientSize=new Size(378,505),StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,MinimizeBox=false,Font=new Font("Microsoft YaHei UI",10),TopMost=TopMost,BackColor=Color.White}){
  var search=new TextBox{Left=15,Top=14,Width=348};
@@ -69,17 +78,17 @@ class Ticker:Form {
   form.Shown+=async(o,e)=>{search.Focus();
  if(selfTest){
  form.BeginInvoke((Action)(()=>{
- try{clear.PerformClick();search.Text="solusdt";list.SetItemChecked(0,true);search.Text="doge";list.SetItemChecked(0,true);search.Text="sol";selectionTest=string.Join(",",chosen)+" retained="+list.GetItemChecked(0)+" save="+save.Enabled;}
+ try{clear.PerformClick();search.Text="solusdt";list.SetItemChecked(0,true);search.Text="doge";list.SetItemChecked(0,true);search.Text="sol";selectionTest+=" "+string.Join(",",chosen)+" retained="+list.GetItemChecked(0)+" save="+save.Enabled;}
  catch(Exception ex){selectionTest=ex.Message;}
  form.DialogResult=DialogResult.Cancel;form.Close();}));return;}
- if(markets.All(x=>x.Count>0))return;await LoadBoth();if(!form.IsDisposed&&form.Visible)fill();};
+ if(markets.All(x=>x.Count>0))return;while(syncing&&form.Visible)await Task.Delay(100);if(markets.Any(x=>x.Count==0))await LoadBoth();if(!form.IsDisposed&&form.Visible)fill();};
  fill();
  if(form.ShowDialog(this)==DialogResult.OK&&chosen.Count>0){
  coins=chosen.ToArray();offset=0;ResizePanel();RefreshAll();
  try{File.WriteAllLines(settings,coins);}catch{MessageBox.Show("本次选择已应用，无法保存到本地。");}
  }
  }}
- protected override void OnMouseWheel(MouseEventArgs e){offset=Math.Max(0,Math.Min(coins.Length-rows,offset-Math.Sign(e.Delta)*3));Invalidate();}
+ protected override void OnMouseWheel(MouseEventArgs e){offset=Math.Max(0,Math.Min(coins.Length-rows,offset-Math.Sign(e.Delta)*3));Render();}
  int interval=5,view=0; DateTime next; float scale;
  System.Windows.Forms.Timer timer=new System.Windows.Forms.Timer{Interval=500};
  static string root=AppDomain.CurrentDomain.BaseDirectory;
@@ -87,7 +96,7 @@ class Ticker:Form {
  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l);
  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
  [STAThread] static void Main(string[] args){
- ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;SetProcessDPIAware();Application.EnableVisualStyles();
+ ServicePointManager.DefaultConnectionLimit=12;ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;SetProcessDPIAware();Application.EnableVisualStyles();
  bool test=args.Length>0&&args[0]=="--test";
  bool first;
  using(var mutex=new Mutex(true,test?null:"EmberQuoteUSDTPanel",out first)){
@@ -103,31 +112,45 @@ class Ticker:Form {
  while(!task.IsCompleted){Application.DoEvents();System.Threading.Thread.Sleep(15);}
  string log=markets[0].Count+" / "+markets[1].Count+" markets; prices "+quotes[0].Count+" / "+quotes[1].Count+Environment.NewLine;
  foreach(var name in coins)log+=name+" "+markets[0].Contains(name)+" "+markets[1].Contains(name)+Environment.NewLine;
- selfTest=true;Pick();File.WriteAllText(root+"check.txt",log+selectionTest);
-  for(int i=0;i<3;i++){SetTheme(i);using(var img=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(img)){g.Clip=Region;PaintPanel(g);}if(i==2)img.MakeTransparent(key);img.Save(root+new[]{"preview","white","clear"}[i]+".png");}}
+ var info=SnapshotText("BTC");while(!info.IsCompleted){Application.DoEvents();System.Threading.Thread.Sleep(15);}
+ log+=info.Result+Environment.NewLine;
+ SetThrough(true);bool pass=(GetWindowLong(Handle,-20)&Pass)!=0;SetThrough(false);
+ log+="Layered="+Render()+" Through="+(pass&&(GetWindowLong(Handle,-20)&Pass)==0)+Environment.NewLine;
+ config=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString()+".json");
+ ready=true;opt.Alpha=77;SaveOptions();opt.Alpha=100;scale=dpi;LoadOptions();
+ log+="Settings="+(opt.Alpha==77)+Environment.NewLine;
+ opt.Alpha=100;ready=false;
+ bool hot=Bind("H");
+ log+="Hotkey="+hot+" Released="+Bind("关闭")+Environment.NewLine;
+ opt.Shortcut="关闭";
+ selfTest=true;SettingsDialog();Pick();File.WriteAllText(root+"check.txt",log+selectionTest);
+  for(int i=0;i<3;i++){SetTheme(i);using(var img=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(img)){PaintPanel(g);}img.Save(root+new[]{"preview","white","clear"}[i]+".png");}}
  }
  Ticker(){
  ShowInTaskbar=false;Text="行情窗 · Binance USDT";FormBorderStyle=FormBorderStyle.None;TopMost=true;DoubleBuffered=true;
  BackColor=Color.FromArgb(17,24,36);StartPosition=FormStartPosition.Manual;
  using(var g=CreateGraphics())scale=g.DpiX/96f;
  try{var saved=File.ReadAllLines(settings).Where(x=>x.Length>0).Distinct().ToArray();if(saved.Length>0)coins=saved;}catch{}
- var r=Screen.PrimaryScreen.WorkingArea;Location=new Point(r.Right-(int)(264*scale)-20,r.Top+24);ResizePanel();
+ var r=Screen.PrimaryScreen.WorkingArea;Location=new Point(r.Right-(int)(264*scale)-20,r.Top+24);LoadOptions();ResizePanel();
  var m=ContextMenuStrip=new ContextMenuStrip();
  m.Items.Add("选择币种…",null,(s,e)=>Pick());m.Items.Add("立即刷新",null,(s,e)=>RefreshAll());
  var show=new ToolStripMenuItem("显示市场");m.Items.Add(show);
  for(int i=0;i<3;i++){int k=i;show.DropDownItems.Add(new[]{"现货 + 永续","仅现货","仅永续"}[i],null,(s,e)=>{view=k;ResizePanel();RefreshAll();});}
  var speed=new ToolStripMenuItem("刷新间隔");m.Items.Add(speed);
- foreach(int n in new[]{3,5,10,30}){int k=n;speed.DropDownItems.Add(n+" 秒",null,(s,e)=>{interval=k;RefreshAll();});}
- var pin=new ToolStripMenuItem("始终置顶"){CheckOnClick=true,Checked=true};pin.CheckedChanged+=(s,e)=>TopMost=pin.Checked;m.Items.Add(pin);
+ foreach(int n in new[]{3,5,10,30}){int k=n;speed.DropDownItems.Add(n+" 秒",null,(s,e)=>{interval=k;SaveOptions();RefreshAll();});}
+ var pin=new ToolStripMenuItem("始终置顶"){CheckOnClick=true,Checked=TopMost};pin.CheckedChanged+=(s,e)=>{TopMost=pin.Checked;SaveOptions();};m.Items.Add(pin);
  var themes=new ToolStripMenuItem("背景");m.Items.Insert(0,themes);
  for(int i=0;i<3;i++){int k=i;themes.DropDownItems.Add(new[]{"黑色","白色","透明"}[k],null,(s,e)=>SetTheme(k));}
  themes.DropDownOpening+=(s,e)=>{for(int i=0;i<3;i++)((ToolStripMenuItem)themes.DropDownItems[i]).Checked=i==theme;};
- SetTheme(0);
- m.Items.Add("隐藏到托盘",null,(s,e)=>Hide());
+ AddOptions(m);
+ m.Items.Add("隐藏到托盘",null,(s,e)=>TogglePanel());
  m.Items.Add("退出",null,(s,e)=>Close());
- Shown+=async(s,e)=>{CreateTray();RefreshAll();timer.Start();await LoadBoth();};
- timer.Tick+=(s,e)=>{if(DateTime.UtcNow>=next)RefreshAll();Invalidate();};
- FormClosed+=(s,e)=>{timer.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();trayMenu.Dispose();chartIcon.Dispose();}};
+ Shown+=async(s,e)=>{CreateTray();ready=true;SetThrough(opt.Through);
+ if(!Bind(opt.Shortcut))tray.ShowBalloonTip(4000,"行情窗","快捷键不可用，可在偏好设置中更换。",ToolTipIcon.Info);
+ Render();RefreshAll();timer.Start();await LoadBoth();if(!IsDisposed)Render();};
+ timer.Tick+=async(s,e)=>{if(DateTime.UtcNow>=next){RefreshAll();Render();}HoverTick();if(!syncing&&DateTime.UtcNow>=retryMarkets)await LoadBoth();};
+ FormClosing+=(s,e)=>{SaveOptions();if(registered)UnregisterHotKey(Handle,HotId);ready=false;};
+ FormClosed+=(s,e)=>{timer.Dispose();tip.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();trayMenu.Dispose();chartIcon.Dispose();}};
  }
  NotifyIcon tray;
  ContextMenuStrip trayMenu;
@@ -135,8 +158,8 @@ class Ticker:Form {
  [DllImport("user32.dll")] static extern bool DestroyIcon(IntPtr handle);
  void TogglePanel(){
  if(!Enabled)return;
- if(Visible){Hide();return;}
- Show();Activate();RefreshAll();
+ if(Visible){tip.Hide(this);Hide();return;}
+ Show();Render();Activate();RefreshAll();
  }
  void CreateTray(){
  using(var bmp=new Bitmap(32,32)){
@@ -153,7 +176,7 @@ class Ticker:Form {
  trayMenu=new ContextMenuStrip();
  var toggle=trayMenu.Items.Add("隐藏行情窗",null,(s,e)=>TogglePanel());
  trayMenu.Items.Add("选择币种…",null,(s,e)=>{if(!Visible)TogglePanel();Pick();});
- trayMenu.Items.Add("退出",null,(s,e)=>Close());
+ AddOptions(trayMenu);trayMenu.Items.Add("退出",null,(s,e)=>Close());
  trayMenu.Opening+=(s,e)=>{e.Cancel=!Enabled;toggle.Text=Visible?"隐藏行情窗":"显示行情窗";};
  tray=new NotifyIcon{Icon=chartIcon,Text="行情窗 · 单击显示或隐藏",ContextMenuStrip=trayMenu};
  tray.MouseClick+=(s,e)=>{if(e.Button==MouseButtons.Left)TogglePanel();};
@@ -163,19 +186,17 @@ class Ticker:Form {
  var area=Screen.FromPoint(Location).WorkingArea;
  rows=Math.Min(coins.Length,Math.Max(1,(int)((area.Height/scale-28)/26)));
  offset=Math.Min(offset,coins.Length-rows);
- using(var measure=new Font("Microsoft YaHei UI",14,FontStyle.Bold,GraphicsUnit.Pixel))extra=Math.Max(0,coins.Max(x=>TextRenderer.MeasureText(x,measure).Width)-39);
+ using(var measure=new Font(opt.Family,14,FontStyle.Bold,GraphicsUnit.Pixel))extra=Math.Max(0,coins.Max(x=>TextRenderer.MeasureText(x,measure).Width)-39);
  ClientSize=new Size((int)Math.Ceiling(((view==0?264:158)+extra)*scale),(int)Math.Ceiling((14+26*rows)*scale));
  Top=Math.Max(area.Top,Math.Min(Top,area.Bottom-Height));
-  using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
- int d=(int)(28*scale),x=Width-d,y=Height-d;
- path.AddArc(0,0,d,d,180,90);path.AddArc(x,0,d,d,270,90);path.AddArc(x,y,d,d,0,90);path.AddArc(0,y,d,d,90,90);path.CloseFigure();Region=new Region(path);}
- Left=Math.Max(area.Left,Math.Min(Left,area.Right-Width));Invalidate();}
+
+ Left=Math.Max(area.Left,Math.Min(Left,area.Right-Width));if(ready){Render();SaveOptions();}}
  protected override void OnMouseDown(MouseEventArgs e){
  if(e.Button!=MouseButtons.Left)return;
 
- ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);}
+ tip.Hide(this);ReleaseCapture();SendMessage(Handle,0xA1,(IntPtr)2,IntPtr.Zero);SaveOptions();}
  void RefreshAll(){next=DateTime.UtcNow.AddSeconds(interval);for(int i=0;i<2;i++)if(!busy[i]&&(view==0||view==i%2+1))StartFetch(i);}
- async void StartFetch(int i){await Fetch(i);if(!IsDisposed)Invalidate();}
+ async void StartFetch(int i){await Fetch(i);if(!IsDisposed)Render();}
  async Task Fetch(int i){
  busy[i]=true;
  try{
@@ -194,22 +215,19 @@ class Ticker:Form {
  quotes[i]=data;stamp[i]=DateTime.UtcNow;failed[i]=false;
  }catch{failed[i]=true;}finally{busy[i]=false;}
  }
- protected override void OnPaint(PaintEventArgs e){PaintPanel(e.Graphics);}
+
  void LabelAt(Graphics g,string str,float x,float y,float size,Color col,bool right=false,bool bold=false){
- using(var f=new Font("Microsoft YaHei UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+ using(var f=new Font(opt.Family,size,bold&&opt.Bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
  using(var brush=new SolidBrush(col))
- using(var fmt=new StringFormat()){fmt.Alignment=right?StringAlignment.Far:StringAlignment.Near;fmt.LineAlignment=StringAlignment.Center; if(theme==2)for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)g.DrawString(str,f,Brushes.Black,x+i,y+j,fmt);
+ using(var fmt=new StringFormat()){fmt.Alignment=right?StringAlignment.Far:StringAlignment.Near;fmt.LineAlignment=StringAlignment.Center; if(theme==2||opt.Alpha<65)for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)g.DrawString(str,f,theme==1?Brushes.White:Brushes.Black,x+i,y+j,fmt);
  g.DrawString(str,f,brush,x,y,fmt);}
  }
  int theme;
- static readonly Color key=Color.Fuchsia;
- void SetTheme(int n){
- theme=n;BackColor=n==2?key:n==1?Color.White:Color.Black;
- TransparencyKey=n==2?key:Color.Empty;Invalidate();}
+ void SetTheme(int n){theme=n;if(ready){Render();SaveOptions();}}
  void PaintPanel(Graphics g){
- using(var bg=new SolidBrush(BackColor))g.FillRectangle(bg,ClientRectangle);
+ Background(g);
  g.ScaleTransform(scale,scale);
- g.TextRenderingHint=theme==2?System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit:System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+ g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
  Color fg=theme==1?Color.Black:Color.White;
  for(int k=offset;k<offset+rows;k++){
  int y=20+26*(k-offset);
@@ -221,12 +239,8 @@ class Ticker:Form {
  Price p;
  if(!quotes[i].TryGetValue(coins[k],out p))p=new Price();
  bool stale=failed[i]||p.value==0||(markets[i].Count>0&&!markets[i].Contains(coins[k]))||(DateTime.UtcNow-stamp[i]).TotalSeconds>interval+9;
- string v=stale?"—":p.value.ToString(p.value>=100?"N2":p.value>=1?"0.00##":"0.00########",CultureInfo.InvariantCulture);
+ string v=stale?"—":FormatPrice(p.value);
  Color color=stale||p.change==0?fg:p.change>0?(theme==1?Color.FromArgb(0,119,87):mint):(theme==1?Color.FromArgb(196,38,54):coral);
  LabelAt(g,v,x,y,v.Length>10?12:15,color,true,true);
  }}}
 }
-
-
-
-
