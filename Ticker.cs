@@ -107,7 +107,7 @@ partial class Ticker:Form {
  }}
  void Check(){
 
- coins="BTC ETH SOL DOGE XRP".Split(' ');ResizePanel();
+ opt=new Options();view=0;theme=0;scale=dpi;coins="BTC ETH SOL DOGE XRP".Split(' ');ResizePanel();
  var task=Task.WhenAll(Fetch(0),Fetch(1),LoadBoth());
  while(!task.IsCompleted){Application.DoEvents();System.Threading.Thread.Sleep(15);}
  string log=markets[0].Count+" / "+markets[1].Count+" markets; prices "+quotes[0].Count+" / "+quotes[1].Count+Environment.NewLine;
@@ -125,6 +125,7 @@ partial class Ticker:Form {
  opt.Shortcut="关闭";
  selfTest=true;SettingsDialog();Pick();File.WriteAllText(root+"check.txt",log+selectionTest);
   for(int i=0;i<3;i++){SetTheme(i);using(var img=new Bitmap(Width,Height)){using(var g=Graphics.FromImage(img)){PaintPanel(g);}img.Save(root+new[]{"preview","white","clear"}[i]+".png");}}
+ LayoutTest();
  }
  Ticker(){
  ShowInTaskbar=false;Text="行情窗 · Binance USDT";FormBorderStyle=FormBorderStyle.None;TopMost=true;DoubleBuffered=true;
@@ -148,7 +149,7 @@ partial class Ticker:Form {
  Shown+=async(s,e)=>{CreateTray();ready=true;SetThrough(opt.Through);
  if(!Bind(opt.Shortcut))tray.ShowBalloonTip(4000,"行情窗","快捷键不可用，可在偏好设置中更换。",ToolTipIcon.Info);
  Render();RefreshAll();timer.Start();await LoadBoth();if(!IsDisposed)Render();};
- timer.Tick+=async(s,e)=>{if(DateTime.UtcNow>=next){RefreshAll();Render();}HoverTick();if(!syncing&&DateTime.UtcNow>=retryMarkets)await LoadBoth();};
+ timer.Tick+=async(s,e)=>{if(DateTime.UtcNow>=next){RefreshAll();Render();}UpdateStats();HoverTick();if(!syncing&&DateTime.UtcNow>=retryMarkets)await LoadBoth();};
  FormClosing+=(s,e)=>{SaveOptions();if(registered)UnregisterHotKey(Handle,HotId);ready=false;};
  FormClosed+=(s,e)=>{timer.Dispose();tip.Dispose();if(tray!=null){tray.Visible=false;tray.Dispose();trayMenu.Dispose();chartIcon.Dispose();}};
  }
@@ -184,10 +185,10 @@ partial class Ticker:Form {
  }
  void ResizePanel(){
  var area=Screen.FromPoint(Location).WorkingArea;
- rows=Math.Min(coins.Length,Math.Max(1,(int)((area.Height/scale-28)/26)));
- offset=Math.Min(offset,coins.Length-rows);
+
+
  using(var measure=new Font(opt.Family,14,FontStyle.Bold,GraphicsUnit.Pixel))extra=Math.Max(0,coins.Max(x=>TextRenderer.MeasureText(x,measure).Width)-39);
- ClientSize=new Size((int)Math.Ceiling(((view==0?264:158)+extra)*scale),(int)Math.Ceiling((14+26*rows)*scale));
+ Fit(area);
  Top=Math.Max(area.Top,Math.Min(Top,area.Bottom-Height));
 
  Left=Math.Max(area.Left,Math.Min(Left,area.Right-Width));if(ready){Render();SaveOptions();}}
@@ -230,17 +231,19 @@ partial class Ticker:Form {
  g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
  Color fg=theme==1?Color.Black:Color.White;
  for(int k=offset;k<offset+rows;k++){
- int y=20+26*(k-offset);
- LabelAt(g,coins[k],11,y,14,fg,false,true);
+ int col=(k-offset)%columns,left=col*cellWidth,y=20+26*((k-offset)/columns);
+ if(col>0)using(var pen=new Pen(Color.FromArgb(85,fg)))g.DrawLine(pen,left,y-7,left,y+7);
+ LabelAt(g,coins[k],left+11,y,14,fg,false,true);
  for(int j=0;j<2;j++){
  if(view!=0&&view!=j+1)continue;
 
- int i=j,x=146+extra+((view==0)?106*j:0);
+ int i=j,x=left+146+extra+((view==0)?marketWidth*j:0);
  Price p;
  if(!quotes[i].TryGetValue(coins[k],out p))p=new Price();
  bool stale=failed[i]||p.value==0||(markets[i].Count>0&&!markets[i].Contains(coins[k]))||(DateTime.UtcNow-stamp[i]).TotalSeconds>interval+9;
  string v=stale?"—":FormatPrice(p.value);
- Color color=stale||p.change==0?fg:p.change>0?(theme==1?Color.FromArgb(0,119,87):mint):(theme==1?Color.FromArgb(196,38,54):coral);
+ Color color=stale?fg:Direction(p.change,fg);
+ DrawExtras(g,coins[k],i,x,y,stale,fg);
  LabelAt(g,v,x,y,v.Length>10?12:15,color,true,true);
  }}}
 }

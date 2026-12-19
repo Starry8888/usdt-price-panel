@@ -39,7 +39,7 @@ partial class Ticker {
     async void HoverTick(){
         var point=PointToClient(Cursor.Position);
         bool active=Visible&&Enabled&&opt.Details&&!opt.Through&&!ContextMenuStrip.Visible&&!trayMenu.Visible&&ClientRectangle.Contains(point)&&MouseButtons==MouseButtons.None;
-        int row=offset+(int)((point.Y/scale-7)/26);
+        int row=CoinAt(point);
         string coin=active&&row>=offset&&row<offset+rows?coins[row]:null;
         var now=DateTime.UtcNow;
         if(coin!=hovered){tip.Hide(this);hovered=coin;since=now;displayed=DateTime.MinValue;return;}
@@ -55,6 +55,6 @@ partial class Ticker {
         }
         if(item.time<=displayed)return;
         displayed=item.time;
-        tip.Show(item.text,this,Width+5+Left+310<Screen.FromControl(this).WorkingArea.Right?Width+5:-285,Math.Max(0,point.Y-30),28000);
+        tip.Show(item.text,this,Math.Max(0,Math.Min(point.X,Screen.FromControl(this).WorkingArea.Right-Left-300)),Bottom+170<Screen.FromControl(this).WorkingArea.Bottom?Height+4:-155,28000);
     }
 }
