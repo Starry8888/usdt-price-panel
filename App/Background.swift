@@ -1,5 +1,4 @@
 import UIKit
-import BackgroundTasks
 import ActivityKit
 import AppIntents
 
@@ -12,39 +11,37 @@ struct IslandShortcuts: AppShortcutsProvider {
 
 @MainActor
 final class RefreshDelegate: NSObject, UIApplicationDelegate {
-    static let identifier = "com.starry8888.PriceIsland.refresh"
-    static var scheduled = false
-
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
-        BGTaskScheduler.shared.register(forTaskWithIdentifier: Self.identifier, using: .main) { task in
-            let work = Task { @MainActor in
-                Self.scheduled = false
-                Self.schedule()
-                let success = await Prices.refresh("系统后台")
-                task.setTaskCompleted(success: success && !Task.isCancelled)
-            }
-            task.expirationHandler = { work.cancel() }
-        }
+        UserDefaults.standard.removeObject(forKey: "scheduleError")
+        if Prices.current != nil { Self.schedule() }
         return true
     }
 
     static func cancel() {
-        BGTaskScheduler.shared.cancel(taskRequestWithIdentifier: identifier)
-        scheduled = false
+        UIApplication.shared.setMinimumBackgroundFetchInterval(UIApplication.backgroundFetchIntervalNever)
     }
 
     static func schedule() {
         guard Prices.current != nil else { cancel(); return }
-        guard !scheduled else { return }
-        let request = BGAppRefreshTaskRequest(identifier: identifier)
-        // The system chooses when, or whether, to run the request.
-        do {
-            try BGTaskScheduler.shared.submit(request)
-            scheduled = true
-            UserDefaults.standard.removeObject(forKey: "scheduleError")
-        } catch {
-            UserDefaults.standard.set(error.localizedDescription, forKey: "scheduleError")
+        UIApplication.shared.setMinimumBackgroundFetchInterval(UIApplication.backgroundFetchIntervalMinimum)
+    }
+
+    func application(_ application: UIApplication,
+                     performFetchWithCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        let defaults = UserDefaults.standard
+        defaults.set(Date().timeIntervalSince1970, forKey: "systemWake")
+        guard Prices.current != nil else {
+            defaults.set("无活动", forKey: "fetchResult")
+            Self.cancel()
+            completionHandler(.noData)
+            return
+        }
+        defaults.set("请求中", forKey: "fetchResult")
+        Task { @MainActor in
+            let updated = await Prices.refresh("系统后台")
+            defaults.set(updated ? "已更新" : "未获取新报价", forKey: "fetchResult")
+            completionHandler(updated ? .newData : .failed)
         }
     }
 }

@@ -18,7 +18,8 @@ struct Home: View {
     @State var working = false
     @AppStorage("lastSource") var source = ""
     @AppStorage("lastEvent") var event = 0.0
-    @AppStorage("scheduleError") var scheduleError = ""
+    @AppStorage("systemWake") var systemWake = 0.0
+    @AppStorage("fetchResult") var fetchResult = ""
     @State var backgroundAllowed = true
 
     var island: Activity<QuoteIsland>? {
@@ -74,7 +75,11 @@ struct Home: View {
                     VStack(alignment: .leading, spacing: 9) {
                         Text("后台刷新").font(.headline)
                         Text(backgroundAllowed ? "由 iOS 安排，间隔不固定。前台秒数不适用于后台。" : "后台刷新不可用，请检查系统设置和低电量模式。")
-                        if active && !scheduleError.isEmpty { Text(scheduleError).foregroundStyle(.orange) }
+                        if systemWake > 0 {
+                            Text("上次系统唤醒 · " + Date(timeIntervalSince1970: systemWake).formatted(.dateTime.month().day().hour().minute().second()) + " · " + fetchResult)
+                        } else {
+                            Text("尚未收到系统后台唤醒")
+                        }
                         if event > 0 {
                             Text("上次额外刷新 · " + source + " · " + Date(timeIntervalSince1970: event).formatted(.dateTime.month().day().hour().minute().second()))
                         }
